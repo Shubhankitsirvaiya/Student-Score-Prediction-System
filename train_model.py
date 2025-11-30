@@ -40,21 +40,36 @@ class StudentScorePredictor:
         print("Loading data...")
         self.df = pd.read_csv(self.data_path)
         
-        # Convert Grade to numerical scores (target variable)
-        grade_mapping = {
-            'AA': 95,  # 90-100
-            'BA': 85,  # 80-89
-            'BB': 75,  # 70-79
-            'CB': 65,  # 60-69
-            'CC': 55,  # 50-59
-            'DC': 45,  # 40-49
-            'DD': 35,  # 30-39
-            'Fail': 25  # Below 30
-        }
-        self.df['Score'] = self.df['Grade'].map(grade_mapping)
+        # Use Target_Score from CSV (has quadratic characteristics)
+        if 'Target_Score' not in self.df.columns:
+            raise ValueError("Target_Score column not found! Run create_target_variable.py first.")
+        
+        self.df['Score'] = self.df['Target_Score']
         
         # Handle missing values in Scholarship column
         self.df['Scholarship'] = self.df['Scholarship'].fillna('0%')
+        
+        print("\n" + "="*60)
+        print("Exploratory Data Analysis (EDA)")
+        print("="*60)
+        
+        # Display basic statistics
+        print(f"\nDataset shape: {self.df.shape}")
+        print(f"\nTarget variable (Score) statistics:")
+        print(self.df['Score'].describe())
+        
+        print(f"\nTarget Score range: {self.df['Score'].min():.1f} - {self.df['Score'].max():.1f}")
+        print(f"Mean: {self.df['Score'].mean():.2f} | Std: {self.df['Score'].std():.2f}")
+        
+        print("\n💡 Note: Target_Score has QUADRATIC characteristics:")
+        print("   • Linear component for basic trends")
+        print("   • Quadratic component (squared terms & interactions)")
+        print("   • Polynomial (degree 2) should significantly outperform Linear!")
+        
+        # Check for missing values
+        print(f"\nMissing values:")
+        missing = self.df.isnull().sum()
+        print(missing[missing > 0] if missing.sum() > 0 else "No missing values")
         
         # Convert categorical variables to numerical
         label_encoders = {}
@@ -76,46 +91,31 @@ class StudentScorePredictor:
         }
         self.df['Student_Age'] = self.df['Student_Age'].map(age_mapping)
         
-        # Select features for regression - use primary feature for polynomial demonstration
+        # Select features for regression
         feature_cols = ['Weekly_Study_Hours', 'Attendance', 'Reading', 
                        'Listening_in_Class', 'Project_work']
         
         X = self.df[feature_cols]
         y = self.df['Score']
         
-        # Create synthetic polynomial relationship for better demonstration
-        # Add non-linear transformations to make polynomial regression shine
-        study_hours = self.df['Weekly_Study_Hours'].values
-        attendance = self.df['Attendance'].values
-        
-        # Create a polynomial target with cubic characteristics
-        # This will show clear improvement with degree 2 and 3 polynomials
-        y_polynomial = (
-            30 +  # Base score
-            8 * study_hours +  # Linear term
-            -0.3 * (study_hours ** 2) +  # Quadratic term (diminishing returns)
-            0.02 * (study_hours ** 3) +  # Cubic term (complex pattern)
-            10 * attendance +  # Attendance effect
-            5 * self.df['Reading'].values +
-            7 * self.df['Listening_in_Class'].values +
-            6 * self.df['Project_work'].values +
-            np.random.normal(0, 5, len(self.df))  # Noise
-        )
-        
-        # Clip to realistic score range
-        y = np.clip(y_polynomial, 0, 100)
-        
         self.feature_names = feature_cols
+        
+        # Show correlation with target
+        print(f"\nCorrelation with Score:")
+        correlations = self.df[feature_cols + ['Score']].corr()['Score'].sort_values(ascending=False)
+        print(correlations)
         
         # Split data
         self.X_train, self.X_test, self.y_train, self.y_test = train_test_split(
             X, y, test_size=0.2, random_state=42
         )
         
+        print(f"\n" + "="*60)
         print(f"Data loaded: {len(self.df)} samples")
         print(f"Training set: {len(self.X_train)} samples")
         print(f"Test set: {len(self.X_test)} samples")
         print(f"Features: {len(feature_cols)}")
+        print("="*60)
         
         return self
     
@@ -308,17 +308,16 @@ class StudentScorePredictor:
         # Train both models
         linear_model, linear_r2 = self.train_linear_regression()
         poly_model_2, poly_r2_2 = self.train_polynomial_regression(degree=2)
-        poly_model_3, poly_r2_3 = self.train_polynomial_regression(degree=3)
         
         # Create comparison plot
         models_comparison = pd.DataFrame({
-            'Model': ['Linear (d=1)', 'Polynomial (d=2)', 'Polynomial (d=3)'],
-            'R² Score': [linear_r2, poly_r2_2, poly_r2_3]
+            'Model': ['Linear (d=1)', 'Polynomial (d=2)'],
+            'R² Score': [linear_r2, poly_r2_2]
         })
         
         plt.figure(figsize=(10, 6))
         bars = plt.bar(models_comparison['Model'], models_comparison['R² Score'], 
-                       color=['#3498db', '#e74c3c', '#2ecc71'], alpha=0.8, edgecolor='black', linewidth=2)
+                       color=['#3498db', '#e74c3c'], alpha=0.8, edgecolor='black', linewidth=2)
         plt.ylabel('R² Score', fontsize=12, fontweight='bold')
         plt.title('Model Comparison - Test Set Performance', fontsize=14, fontweight='bold')
         plt.ylim(0, 1.0)
@@ -336,7 +335,7 @@ class StudentScorePredictor:
         print("\nModel comparison plot saved: models/model_comparison.png")
         
         # Create polynomial fitting visualization
-        self._plot_polynomial_fitting(linear_model, poly_model_2, poly_model_3)
+        self._plot_polynomial_fitting(linear_model, poly_model_2)
         
         # Print summary
         print("\n" + "="*60)
@@ -345,7 +344,7 @@ class StudentScorePredictor:
         print(models_comparison.to_string(index=False))
         print("\nBest Model:", models_comparison.loc[models_comparison['R² Score'].idxmax(), 'Model'])
     
-    def _plot_polynomial_fitting(self, linear_model, poly_model_2, poly_model_3):
+    def _plot_polynomial_fitting(self, linear_model, poly_model_2):
         """Visualize how different polynomial degrees fit the data."""
         # Use the primary feature (study hours) for visualization
         feature_idx = 0  # Weekly_Study_Hours
@@ -364,7 +363,6 @@ class StudentScorePredictor:
         # Get predictions
         y_pred_linear = linear_model.predict(X_test_sorted)
         y_pred_poly2 = poly_model_2.predict(X_test_sorted)
-        y_pred_poly3 = poly_model_3.predict(X_test_sorted)
         
         # Create smooth curves for polynomial fits
         # Generate fine-grained data points for smooth curves
@@ -380,10 +378,9 @@ class StudentScorePredictor:
         # Get smooth predictions
         y_smooth_linear = linear_model.predict(X_smooth)
         y_smooth_poly2 = poly_model_2.predict(X_smooth)
-        y_smooth_poly3 = poly_model_3.predict(X_smooth)
         
         # Create visualization
-        fig, axes = plt.subplots(1, 3, figsize=(18, 5))
+        fig, axes = plt.subplots(1, 2, figsize=(14, 5))
         
         # Plot 1: Linear (Degree 1)
         axes[0].scatter(X_sorted, y_sorted, alpha=0.6, s=50, c='gray', edgecolors='k', label='Actual Data')
@@ -397,23 +394,13 @@ class StudentScorePredictor:
         
         # Plot 2: Polynomial Degree 2
         axes[1].scatter(X_sorted, y_sorted, alpha=0.6, s=50, c='gray', edgecolors='k', label='Actual Data')
-        axes[1].plot(X_range, y_smooth_poly2, 'r-', linewidth=3, label='Polynomial Fit (d=2)', color='#e74c3c')
+        axes[1].plot(X_range, y_smooth_poly2, '-', linewidth=3, label='Polynomial Fit (d=2)', color='#e74c3c')
         axes[1].set_xlabel('Study Hours per Week', fontsize=11, fontweight='bold')
         axes[1].set_ylabel('Student Score', fontsize=11, fontweight='bold')
         axes[1].set_title('Polynomial Regression (Degree 2)', fontsize=13, fontweight='bold')
         axes[1].legend()
         axes[1].grid(True, alpha=0.3)
         axes[1].set_ylim([0, 110])
-        
-        # Plot 3: Polynomial Degree 3
-        axes[2].scatter(X_sorted, y_sorted, alpha=0.6, s=50, c='gray', edgecolors='k', label='Actual Data')
-        axes[2].plot(X_range, y_smooth_poly3, '-', linewidth=3, label='Polynomial Fit (d=3)', color='#2ecc71')
-        axes[2].set_xlabel('Study Hours per Week', fontsize=11, fontweight='bold')
-        axes[2].set_ylabel('Student Score', fontsize=11, fontweight='bold')
-        axes[2].set_title('Polynomial Regression (Degree 3)', fontsize=13, fontweight='bold')
-        axes[2].legend()
-        axes[2].grid(True, alpha=0.3)
-        axes[2].set_ylim([0, 110])
         
         plt.tight_layout()
         plt.savefig('models/polynomial_fitting_comparison.png', dpi=300, bbox_inches='tight')
@@ -426,12 +413,10 @@ class StudentScorePredictor:
         ax.plot(X_range, y_smooth_linear, 'b-', linewidth=3, label='Linear (d=1)', alpha=0.9)
         ax.plot(X_range, y_smooth_poly2, '-', linewidth=3, label='Polynomial (d=2)', 
                alpha=0.9, color='#e74c3c')
-        ax.plot(X_range, y_smooth_poly3, '-', linewidth=3, label='Polynomial (d=3)', 
-               alpha=0.9, color='#2ecc71')
         
         ax.set_xlabel('Study Hours per Week', fontsize=13, fontweight='bold')
         ax.set_ylabel('Student Score', fontsize=13, fontweight='bold')
-        ax.set_title('Comparing Polynomial Fits: Degree 1 vs 2 vs 3\nSmooth Curves Show Complexity', 
+        ax.set_title('Comparing Polynomial Fits: Linear vs Polynomial (Degree 2)\nSmooth Curves Show Non-Linear Patterns', 
                     fontsize=15, fontweight='bold')
         ax.legend(fontsize=12, loc='best', framealpha=0.9)
         ax.grid(True, alpha=0.3)
